@@ -240,7 +240,7 @@ func main() {
 	svr.RegisterRoute("/x/s/m", handler.SaveMediaPageHandler(svr), []string{"POST"})
 
 	// retrieve media file
-	svr.RegisterRoute("/x/s/m/{id}", handler.RetrieveMediaPageHandler(svr), []string{"GET"})
+	svr.RegisterRoute("/x/s/m/{id}", handler.RetrieveMediaPageHandler(svr, devRepo), []string{"GET"})
 
 	// retrieve meta image media file
 	svr.RegisterRoute("/x/s/m/meta/{id}", handler.RetrieveMediaMetaPageHandler(svr, jobRepo), []string{"GET"})

@@ -472,6 +472,10 @@ func SaveDeveloperProfileHandler(svr server.Server, devRepo devGetSaver, userRep
 			svr.JSON(w, http.StatusBadRequest, "developer profile with this email already exists")
 			return
 		}
+		if faceErr := validateProfileImageHasFace(svr, req.ProfileImageID); faceErr != nil {
+			svr.JSON(w, http.StatusBadRequest, faceErr.Error())
+			return
+		}
 		k, err := ksuid.NewRandom()
 		if err != nil {
 			svr.Log(err, "unable to generate token")
@@ -1424,6 +1428,10 @@ func UpdateDeveloperProfileHandler(svr server.Server, devRepo *developer.Reposit
 			}
 			if req.Email != profile.Email && !profile.IsAdmin {
 				svr.JSON(w, http.StatusForbidden, nil)
+				return
+			}
+			if faceErr := validateUpdatedProfileImageHasFace(svr, devRepo, req.ID, req.ImageID); faceErr != nil {
+				svr.JSON(w, http.StatusBadRequest, faceErr.Error())
 				return
 			}
 			t := time.Now().UTC()
@@ -3267,7 +3275,144 @@ func SubmitJobPostPageHandler(svr server.Server, jobRepo *job.Repository, paymen
 	}
 }
 
-func RetrieveMediaPageHandler(svr server.Server) http.HandlerFunc {
+// errNoFaceInProfileImage is returned when a developer profile
+// picture does not contain a detectable face.
+var errNoFaceInProfileImage = errors.New("no face detected in profile image, please upload a picture of your face")
+
+// validateProfileImageHasFace loads the stored media for a developer
+// profile picture and checks that it contains a face, to keep spam
+// images off developer profiles (#108). An empty image ID is valid
+// and skips the check. The check runs at profile save time, and not
+// only at media upload time, so it cannot be bypassed by referencing
+// an arbitrary uploaded image.
+func validateProfileImageHasFace(svr server.Server, imageID string) error {
+	if imageID == "" {
+		return nil
+	}
+	media, err := database.GetMediaByID(svr.Conn, imageID)
+	if err != nil {
+		return errors.New("profile image is invalid")
+	}
+	hasFace, err := imagemeta.ContainsFaceInBytes(media.Bytes)
+	if err != nil {
+		return errors.New("profile image is invalid")
+	}
+	if !hasFace {
+		return errNoFaceInProfileImage
+	}
+	return nil
+}
+
+// validateUpdatedProfileImageHasFace applies the signup face check
+// to a profile update, but only when the picture actually changed:
+// profiles keeping their existing picture are not re-checked, so
+// accounts created before this check existed are not locked out of
+// editing their profile.
+func validateUpdatedProfileImageHasFace(svr server.Server, devRepo *developer.Repository, devID, newImageID string) error {
+	if newImageID == "" {
+		return nil
+	}
+	existingDev, err := devRepo.DeveloperProfileByID(devID)
+	if err != nil {
+		// cannot load the current profile: keep the previous
+		// behaviour and let the update itself surface any error
+		return nil
+	}
+	if existingDev.ImageID == newImageID {
+		return nil
+	}
+	return validateProfileImageHasFace(svr, newImageID)
+}
+
+// shouldBlurMediaForGuest reports whether the media with the given
+// ID must be served blurred to the current requester: developer
+// profile pictures are personal, so visitors who are not logged in
+// only ever receive a backend-blurred variant (#108). Previously the
+// pictures were blurred with a CSS filter while the original file
+// stayed publicly downloadable by anyone.
+func shouldBlurMediaForGuest(svr server.Server, r *http.Request, devRepo *developer.Repository, mediaID string) bool {
+	if _, err := middleware.GetUserFromJWT(r, svr.SessionStore, svr.GetJWTSigningKey()); err == nil {
+		return false
+	}
+	isProfileImage, err := devRepo.IsDeveloperProfileImage(mediaID)
+	if err != nil {
+		svr.Log(err, fmt.Sprintf("unable to check if media %s is a developer profile image", mediaID))
+		return false
+	}
+	return isProfileImage
+}
+
+// serveBlurredMedia serves a backend-blurred variant of a developer
+// profile picture, honouring the same w/h resize semantics as the
+// original media handler. Blurred bytes are cached server side so
+// the blur is computed once per image and size; the response itself
+// is marked private so shared and browser caches never serve the
+// blurred variant to a logged in user, or the original to a guest,
+// on this shared URL.
+func serveBlurredMedia(svr server.Server, w http.ResponseWriter, r *http.Request, mediaID string, media database.Media) {
+	width := r.URL.Query().Get("w")
+	height := r.URL.Query().Get("h")
+	cacheKey := fmt.Sprintf("blurredMedia:%s:%sx%s", mediaID, width, height)
+	if cached, ok := svr.CacheGet(cacheKey); ok {
+		writePrivateMedia(w, cached, media.MediaType)
+		return
+	}
+
+	imgBytes := media.Bytes
+	if width != "" && height != "" {
+		wi, errW := strconv.Atoi(width)
+		he, errH := strconv.Atoi(height)
+		if errW == nil && errH == nil {
+			contentTypeInvalid := true
+			for _, allowedMedia := range allowedMediaTypes {
+				if allowedMedia == media.MediaType {
+					contentTypeInvalid = false
+				}
+			}
+			if contentTypeInvalid {
+				svr.JSON(w, http.StatusUnsupportedMediaType, nil)
+				return
+			}
+			decImage, _, err := image.Decode(bytes.NewReader(media.Bytes))
+			if err != nil {
+				svr.Log(err, "unable to decode image from bytes")
+				svr.JSON(w, http.StatusInternalServerError, nil)
+				return
+			}
+			resized := resize.Resize(uint(wi), uint(he), decImage, resize.Lanczos3)
+			resizedBytes, err := imagemeta.EncodeImage(resized, media.MediaType)
+			if err != nil {
+				svr.Log(err, "unable to encode resized image for blurring")
+				svr.JSON(w, http.StatusInternalServerError, nil)
+				return
+			}
+			imgBytes = resizedBytes
+		}
+	}
+
+	blurred, err := imagemeta.BlurImageBytes(imgBytes, media.MediaType)
+	if err != nil {
+		// never fall back to the original bytes for a guest: that
+		// would defeat the purpose of the backend blur
+		svr.Log(err, "unable to blur developer profile image")
+		svr.JSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+	if err := svr.CacheSet(cacheKey, blurred); err != nil {
+		svr.Log(err, "unable to cache blurred media")
+	}
+	writePrivateMedia(w, blurred, media.MediaType)
+}
+
+func writePrivateMedia(w http.ResponseWriter, mediaBytes []byte, mediaType string) {
+	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Vary", "Cookie")
+	w.WriteHeader(http.StatusOK)
+	w.Write(mediaBytes)
+}
+
+func RetrieveMediaPageHandler(svr server.Server, devRepo *developer.Repository) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		mediaID := vars["id"]
@@ -3275,6 +3420,10 @@ func RetrieveMediaPageHandler(svr server.Server) http.HandlerFunc {
 		if err != nil {
 			svr.Log(err, fmt.Sprintf("unable to retrieve media by ID: '%s'", mediaID))
 			svr.MEDIA(w, http.StatusNotFound, media.Bytes, media.MediaType)
+			return
+		}
+		if shouldBlurMediaForGuest(svr, r, devRepo, mediaID) {
+			serveBlurredMedia(svr, w, r, mediaID, media)
 			return
 		}
 		height := r.URL.Query().Get("h")

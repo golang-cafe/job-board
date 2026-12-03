@@ -433,6 +433,19 @@ func (r *Repository) UpdateDeveloperMetadata(devMetadata DeveloperMetadata) erro
 	return err
 }
 
+// IsDeveloperProfileImage reports whether the media with the given
+// ID is used as a developer profile picture. Such pictures get extra
+// privacy handling: they are blurred on the backend when served to
+// visitors who are not logged in.
+func (r *Repository) IsDeveloperProfileImage(imageID string) (bool, error) {
+	var isProfileImage bool
+	err := r.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM developer_profile WHERE image_id = $1)`, imageID).Scan(&isProfileImage)
+	if err != nil {
+		return false, err
+	}
+	return isProfileImage, nil
+}
+
 func (r *Repository) GetTopDevelopers(limit int) ([]Developer, error) {
 	devs := make([]Developer, 0, limit)
 	var rows *sql.Rows
