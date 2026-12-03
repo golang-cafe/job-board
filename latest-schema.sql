@@ -878,3 +878,9 @@ CREATE INDEX job_event_created_at_idx ON job_event(created_at);
 CREATE INDEX users_email_idx ON users(email);
 CREATE INDEX job_event_job_id ON job_event (job_id);
 DROP TABLE search_event;
+--
+-- Seed the LinkedIn job sharing cursor used by the /x/task/linkedin-share-jobs
+-- task (id of the last job posted on LinkedIn, 0 = nothing posted yet).
+--
+
+INSERT INTO public.meta (key, value) VALUES ('last_linkedin_job_id', '0') ON CONFLICT (key) DO NOTHING;

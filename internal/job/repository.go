@@ -1146,6 +1146,13 @@ func (r *Repository) SetValue(key, val string) error {
 	return err
 }
 
+// UpsertValue sets a meta key, inserting the row when it does not exist yet.
+// Unlike SetValue it does not require the key to have been seeded upfront.
+func (r *Repository) UpsertValue(key, val string) error {
+	_, err := r.db.Exec(`INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, val)
+	return err
+}
+
 func (r *Repository) ApplyToJob(jobID int, cv []byte, email, token string) error {
 	stmt := `INSERT INTO apply_token (token, job_id, created_at, email, cv) VALUES ($1, $2, NOW(), $3, $4)`
 	_, err := r.db.Exec(stmt, token, jobID, email, cv)
