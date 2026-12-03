@@ -38,6 +38,7 @@ type Config struct {
 	TwitterAccessTokenSecret string
 	TwitterClientKey         string
 	TwitterClientSecret      string
+	TwitterAPIURL            string // Twitter (X) API v2 create tweet endpoint, overridable for local testing
 	NewsletterJobsToSend     int
 	CloudflareAPIToken       string
 	CloudflareZoneTag        string
@@ -190,6 +191,10 @@ func LoadConfig() (Config, error) {
 	twitterJobsToPost, err := strconv.Atoi(twitterJobsToPostStr)
 	if err != nil {
 		return Config{}, fmt.Errorf("could not convert ascii to int: %v", err)
+	}
+	twitterAPIURL := os.Getenv("TWITTER_API_URL")
+	if twitterAPIURL == "" {
+		twitterAPIURL = "https://api.twitter.com/2/tweets"
 	}
 	newsletterJobsToSendStr := os.Getenv("NEWSLETTER_JOBS_TO_SEND")
 	if newsletterJobsToSendStr == "" {
@@ -355,6 +360,7 @@ func LoadConfig() (Config, error) {
 		TwitterAccessTokenSecret: twitterAccessTokenSecret,
 		TwitterClientSecret:      twitterClientSecret,
 		TwitterClientKey:         twitterClientKey,
+		TwitterAPIURL:            twitterAPIURL,
 		NewsletterJobsToSend:     newsletterJobsToSend,
 		CloudflareAPIToken:       cloudflareAPIToken,
 		CloudflareZoneTag:        cloudflareZoneTag,
