@@ -45,6 +45,10 @@ type Config struct {
 	MachineToken             string
 	TelegramAPIToken         string   // Telegram API Token used to integrate with site's Telegram channel
 	TelegramChannelID        int64    // Telegram Channel ID used to integrate with site's Telegram channel
+	LinkedinAccessToken      string   // LinkedIn API access token used to post jobs on LinkedIn
+	LinkedinPageURL          string   // LinkedIn company page URL jobs are posted on behalf of
+	LinkedinAuthorURN        string   // LinkedIn author URN jobs are posted as (urn:li:organization:<id> or urn:li:person:<id>); when empty it is derived from LinkedinPageURL or resolved via the LinkedIn /v2/me endpoint
+	LinkedinAPIURL           string   // LinkedIn UGC posts API endpoint, overridable for local testing
 	FXAPIKey                 string   // FX rate api API Key to access recent FX data
 	AvailableCurrencies      []string // currencies used throughout the site for salary compensation (post a job, salary filter FX, etc)
 	AvailableSalaryBands     []int    // salary upper limits used in search to filter job by minimum salary
@@ -227,6 +231,16 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, errors.Wrap(err, "unable to convert telegram channel id to int")
 	}
+	// LinkedIn integration is optional: the site must keep booting when the
+	// LINKEDIN_* variables are not set, the linkedin-share-jobs task then
+	// simply logs that LinkedIn is not configured and skips posting.
+	linkedinAccessToken := os.Getenv("LINKEDIN_ACCESS_TOKEN")
+	linkedinPageURL := os.Getenv("LINKEDIN_PAGE_URL")
+	linkedinAuthorURN := os.Getenv("LINKEDIN_AUTHOR_URN")
+	linkedinAPIURL := os.Getenv("LINKEDIN_API_URL")
+	if linkedinAPIURL == "" {
+		linkedinAPIURL = "https://api.linkedin.com/v2/ugcPosts"
+	}
 	fxAPIKey := os.Getenv("FX_API_KEY")
 	if fxAPIKey == "" {
 		return Config{}, fmt.Errorf("FX_API_KEY cannot be empty")
@@ -362,6 +376,10 @@ func LoadConfig() (Config, error) {
 		MachineToken:             machineToken,
 		TelegramAPIToken:         telegramAPIToken,
 		TelegramChannelID:        int64(telegramChannelID),
+		LinkedinAccessToken:      linkedinAccessToken,
+		LinkedinPageURL:          linkedinPageURL,
+		LinkedinAuthorURN:        linkedinAuthorURN,
+		LinkedinAPIURL:           linkedinAPIURL,
 		FXAPIKey:                 fxAPIKey,
 		SiteName:                 siteName,
 		SiteJobCategory:          siteJobCategory,
