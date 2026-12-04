@@ -24,7 +24,7 @@ func NewRepository(db *sql.DB) *Repository {
 }
 
 func (r *Repository) DeveloperProfileBySlug(slug string) (Developer, error) {
-	row := r.db.QueryRow(`SELECT id, email, location, available, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, github_url, twitter_url, search_status, role_level, role_types FROM developer_profile WHERE slug = $1`, slug)
+	row := r.db.QueryRow(`SELECT id, email, location, available, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, github_url, twitter_url, search_status, role_level, role_types, cv IS NOT NULL AS has_cv FROM developer_profile WHERE slug = $1`, slug)
 	dev := Developer{}
 	var roleTypes string
 	err := row.Scan(
@@ -46,6 +46,7 @@ func (r *Repository) DeveloperProfileBySlug(slug string) (Developer, error) {
 		&dev.SearchStatus,
 		&dev.RoleLevel,
 		&roleTypes,
+		&dev.HasCV,
 	)
 	dev.RoleTypes = strings.Split(roleTypes, ",")
 	if err != nil {
@@ -112,7 +113,7 @@ func (r *Repository) DeveloperMetadataByProfileID(metadata_type string, profile_
 }
 
 func (r *Repository) DeveloperProfileByID(id string) (Developer, error) {
-	row := r.db.QueryRow(`SELECT id, email, location, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, search_status, role_level FROM developer_profile WHERE id = $1`, id)
+	row := r.db.QueryRow(`SELECT id, email, location, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, search_status, role_level, cv IS NOT NULL AS has_cv FROM developer_profile WHERE id = $1`, id)
 	dev := Developer{}
 	var nullTime sql.NullTime
 	err := row.Scan(
@@ -130,6 +131,7 @@ func (r *Repository) DeveloperProfileByID(id string) (Developer, error) {
 		&dev.Bio,
 		&dev.SearchStatus,
 		&dev.RoleLevel,
+		&dev.HasCV,
 	)
 	if nullTime.Valid {
 		dev.UpdatedAt = nullTime.Time
@@ -396,7 +398,7 @@ func (r *Repository) ActivateDeveloperProfile(email string) error {
 func (r *Repository) SaveDeveloperProfile(dev Developer) error {
 	dev.Slug = slug.Make(fmt.Sprintf("%s %d", dev.Name, time.Now().UTC().Unix()))
 	_, err := r.db.Exec(
-		`INSERT INTO developer_profile (email, location, linkedin_url, hourly_rate, bio, available, image_id, slug, created_at, updated_at, skills, name, id, github_url, twitter_url, role_types, role_level, search_status, detected_location_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW(), $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+		`INSERT INTO developer_profile (email, location, linkedin_url, hourly_rate, bio, available, image_id, slug, created_at, updated_at, skills, name, id, github_url, twitter_url, role_types, role_level, search_status, detected_location_id, cv) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW(), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		dev.Email,
 		dev.Location,
 		dev.LinkedinURL,
@@ -414,8 +416,60 @@ func (r *Repository) SaveDeveloperProfile(dev Developer) error {
 		dev.RoleLevel,
 		dev.SearchStatus,
 		dev.DetectedLocationID,
+		dev.CV,
 	)
 	return err
+}
+
+// SaveDeveloperCV creates or replaces the CV stored on a developer
+// profile (developer_profile.cv, bytea).
+func (r *Repository) SaveDeveloperCV(developerProfileID string, cv []byte) error {
+	_, err := r.db.Exec(`UPDATE developer_profile SET cv = $1, updated_at = NOW() WHERE id = $2`, cv, developerProfileID)
+	return err
+}
+
+// DeveloperCV returns the CV bytes stored on a developer profile.
+// It returns sql.ErrNoRows when the profile does not exist and a nil
+// slice (with nil error) when no CV has been uploaded yet.
+func (r *Repository) DeveloperCV(developerProfileID string) ([]byte, error) {
+	var cv []byte
+	row := r.db.QueryRow(`SELECT cv FROM developer_profile WHERE id = $1`, developerProfileID)
+	if err := row.Scan(&cv); err != nil {
+		return nil, err
+	}
+	return cv, nil
+}
+
+// RecordDeveloperCVDownload inserts an audit row into
+// developer_cv_download, snapshotting the CV that was downloaded.
+func (r *Repository) RecordDeveloperCVDownload(download DeveloperCVDownload) error {
+	_, err := r.db.Exec(
+		`INSERT INTO developer_cv_download (id, developer_profile_id, cv, user_id, downloaded_at) VALUES ($1, $2, $3, $4, NOW())`,
+		download.ID,
+		download.DeveloperProfileID,
+		download.CV,
+		download.UserID,
+	)
+	return err
+}
+
+// DeveloperCVDownloads lists the download audit records for a profile
+// (metadata only; the CV snapshot bytes are not loaded).
+func (r *Repository) DeveloperCVDownloads(developerProfileID string) ([]DeveloperCVDownload, error) {
+	downloads := []DeveloperCVDownload{}
+	rows, err := r.db.Query(`SELECT id, developer_profile_id, user_id, downloaded_at FROM developer_cv_download WHERE developer_profile_id = $1 ORDER BY downloaded_at DESC`, developerProfileID)
+	if err != nil {
+		return downloads, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d DeveloperCVDownload
+		if err := rows.Scan(&d.ID, &d.DeveloperProfileID, &d.UserID, &d.DownloadedAt); err != nil {
+			return downloads, err
+		}
+		downloads = append(downloads, d)
+	}
+	return downloads, rows.Err()
 }
 
 func (r *Repository) SaveDeveloperMetadata(devMetadata DeveloperMetadata) error {

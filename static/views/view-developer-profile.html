@@ -298,6 +298,7 @@ background-color: #FF6600
     {{ if and .DeveloperProfile.LinkedinURL (or .IsUserRecruiter .IsUserAdmin) }}<small>LinkedIn: <a href="{{ .DeveloperProfile.LinkedinURL }}" target="_blank" rel="nofollow">{{ .DeveloperProfile.LinkedinURL }}</a></small><br>{{ end }}
     {{ if and .DeveloperProfile.TwitterURL (or .IsUserRecruiter .IsUserAdmin) }}<small>Twitter: <a href="{{ .DeveloperProfile.TwitterURL }}" target="_blank" rel="nofollow">{{ .DeveloperProfile.TwitterURL }}</a></small><br>{{ end }}
     {{ if and .DeveloperProfile.GithubURL (or .IsUserRecruiter .IsUserAdmin) }}<small>GitHub: <a href="{{ .DeveloperProfile.GithubURL }}" target="_blank" rel="nofollow">{{ .DeveloperProfile.GithubURL }}</a></small><br>{{ end }}
+    {{ if or .IsUserRecruiter .IsUserAdmin }}{{ if .DeveloperProfile.HasCV }}<small>CV: <a href="/developer/{{ .DeveloperProfile.Slug }}/cv">View / Download CV (PDF)</a></small><br>{{ else }}<small>CV not uploaded</small><br>{{ end }}{{ end }}
 		<small>Last Updated <b>{{ .DeveloperProfile.UpdatedAtHumanized }}</b></small><br>
 		<p id="skills-{{ .DeveloperProfile.ID }}">
 		  {{ range $x, $y := .DeveloperProfile.SkillsArray }}

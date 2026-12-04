@@ -89,6 +89,24 @@ type Developer struct {
 	SkillsArray        []string
 	CreatedAtHumanized string
 	UpdatedAtHumanized string
+
+	// CV holds the developer's uploaded CV file (stored as bytea in
+	// developer_profile.cv). It is only populated when explicitly loaded
+	// (e.g. for download); list/profile queries set HasCV instead.
+	CV    []byte
+	HasCV bool
+}
+
+// DeveloperCVDownload is an audit record created every time a CV is
+// downloaded. It snapshots the CV bytes as they were at download time.
+// Stored in the developer_cv_download table:
+// (id, developer_profile_id, cv, user_id, downloaded_at).
+type DeveloperCVDownload struct {
+	ID                 string
+	DeveloperProfileID string
+	CV                 []byte
+	UserID             string
+	DownloadedAt       time.Time
 }
 
 func (d Developer) RoleTypeAsString() string {

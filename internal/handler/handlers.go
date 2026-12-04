@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -410,6 +411,23 @@ func UpdateDeveloperMetadataHandler(svr server.Server, devRepo *developer.Reposi
 	)
 }
 
+// decodeDeveloperCV decodes an optional base64-encoded CV sent with the
+// JSON profile payloads (cv_base64) and validates it. It returns nil
+// bytes (and nil error) when no CV was supplied.
+func decodeDeveloperCV(cvBase64 string) ([]byte, error) {
+	if strings.TrimSpace(cvBase64) == "" {
+		return nil, nil
+	}
+	cv, err := base64.StdEncoding.DecodeString(cvBase64)
+	if err != nil {
+		return nil, errors.New("cv is not valid base64")
+	}
+	if err := developer.ValidateCV(cv); err != nil {
+		return nil, err
+	}
+	return cv, nil
+}
+
 func SaveDeveloperProfileHandler(svr server.Server, devRepo devGetSaver, userRepo tokenSaver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		req := &struct {
@@ -427,6 +445,7 @@ func SaveDeveloperProfileHandler(svr server.Server, devRepo devGetSaver, userRep
 			RoleLevel          string   `json:"role_level"`
 			RoleTypes          []string `json:"role_types"`
 			DetectedLocationID string   `json:"detected_location_id"`
+			CVBase64           string   `json:"cv_base64,omitempty"`
 		}{}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			svr.JSON(w, http.StatusBadRequest, "request is invalid")
@@ -436,9 +455,15 @@ func SaveDeveloperProfileHandler(svr server.Server, devRepo devGetSaver, userRep
 			svr.JSON(w, http.StatusBadRequest, "email is invalid")
 			return
 		}
+		// linkedin url is optional on sign up (issue #74)
 		linkedinRe := regexp.MustCompile(`^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/.*$`)
-		if !linkedinRe.MatchString(req.LinkedinURL) {
+		if req.LinkedinURL != "" && !linkedinRe.MatchString(req.LinkedinURL) {
 			svr.JSON(w, http.StatusBadRequest, "linkedin url is invalid")
+			return
+		}
+		cvBytes, err := decodeDeveloperCV(req.CVBase64)
+		if err != nil {
+			svr.JSON(w, http.StatusBadRequest, "cv is invalid: "+err.Error())
 			return
 		}
 		req.Bio = bluemonday.StrictPolicy().Sanitize(req.Bio)
@@ -521,6 +546,7 @@ func SaveDeveloperProfileHandler(svr server.Server, devRepo devGetSaver, userRep
 			RoleTypes:          req.RoleTypes,
 			RoleLevel:          req.RoleLevel,
 			DetectedLocationID: detectedLocationID,
+			CV:                 cvBytes,
 		}
 		err = userRepo.SaveTokenSignOn(strings.ToLower(req.Email), k.String(), user.UserTypeDeveloper)
 		if err != nil {
@@ -1370,6 +1396,7 @@ func UpdateDeveloperProfileHandler(svr server.Server, devRepo *developer.Reposit
 				RoleLevel          string   `json:"role_level"`
 				RoleTypes          []string `json:"role_types"`
 				DetectedLocationID string   `json:"detected_location_id"`
+				CVBase64           string   `json:"cv_base64,omitempty"`
 			}{}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				svr.Log(errors.New("invalid search status"), "invalid search status")
@@ -1381,10 +1408,16 @@ func UpdateDeveloperProfileHandler(svr server.Server, devRepo *developer.Reposit
 				svr.JSON(w, http.StatusBadRequest, nil)
 				return
 			}
+			// linkedin url is optional on profile update (issue #74)
 			linkedinRe := regexp.MustCompile(`^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/.*$`)
-			if !linkedinRe.MatchString(req.LinkedinURL) {
+			if req.LinkedinURL != "" && !linkedinRe.MatchString(req.LinkedinURL) {
 				svr.Log(errors.New("invalid search status"), "invalid search status")
 				svr.JSON(w, http.StatusBadRequest, "linkedin url is invalid")
+				return
+			}
+			cvBytes, err := decodeDeveloperCV(req.CVBase64)
+			if err != nil {
+				svr.JSON(w, http.StatusBadRequest, "cv is invalid: "+err.Error())
 				return
 			}
 			if _, ok := developer.ValidSearchStatus[req.SearchStatus]; !ok {
@@ -1458,6 +1491,14 @@ func UpdateDeveloperProfileHandler(svr server.Server, devRepo *developer.Reposit
 				svr.Log(err, "unable to update developer profile")
 				svr.JSON(w, http.StatusInternalServerError, nil)
 				return
+			}
+			// a CV sent with the profile update replaces any previous CV
+			if len(cvBytes) > 0 {
+				if err := devRepo.SaveDeveloperCV(req.ID, cvBytes); err != nil {
+					svr.Log(err, "unable to save developer cv")
+					svr.JSON(w, http.StatusInternalServerError, nil)
+					return
+				}
 			}
 			svr.JSON(w, http.StatusOK, nil)
 		},
