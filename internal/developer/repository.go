@@ -24,9 +24,11 @@ func NewRepository(db *sql.DB) *Repository {
 }
 
 func (r *Repository) DeveloperProfileBySlug(slug string) (Developer, error) {
-	row := r.db.QueryRow(`SELECT id, email, location, available, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, github_url, twitter_url, search_status, role_level, role_types FROM developer_profile WHERE slug = $1`, slug)
+	row := r.db.QueryRow(`SELECT id, email, location, available, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, github_url, twitter_url, search_status, role_level, role_types, cv, cv_content_type FROM developer_profile WHERE slug = $1`, slug)
 	dev := Developer{}
 	var roleTypes string
+	var cv []byte
+	var cvContentType sql.NullString
 	err := row.Scan(
 		&dev.ID,
 		&dev.Email,
@@ -46,8 +48,14 @@ func (r *Repository) DeveloperProfileBySlug(slug string) (Developer, error) {
 		&dev.SearchStatus,
 		&dev.RoleLevel,
 		&roleTypes,
+		&cv,
+		&cvContentType,
 	)
 	dev.RoleTypes = strings.Split(roleTypes, ",")
+	dev.CV = cv
+	if cvContentType.Valid {
+		dev.CVContentType = cvContentType.String
+	}
 	if err != nil {
 		return dev, err
 	}
@@ -112,9 +120,11 @@ func (r *Repository) DeveloperMetadataByProfileID(metadata_type string, profile_
 }
 
 func (r *Repository) DeveloperProfileByID(id string) (Developer, error) {
-	row := r.db.QueryRow(`SELECT id, email, location, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, search_status, role_level FROM developer_profile WHERE id = $1`, id)
+	row := r.db.QueryRow(`SELECT id, email, location, linkedin_url, hourly_rate, image_id, slug, created_at, updated_at, skills, name, bio, search_status, role_level, cv, cv_content_type FROM developer_profile WHERE id = $1`, id)
 	dev := Developer{}
 	var nullTime sql.NullTime
+	var cv []byte
+	var cvContentType sql.NullString
 	err := row.Scan(
 		&dev.ID,
 		&dev.Email,
@@ -130,9 +140,15 @@ func (r *Repository) DeveloperProfileByID(id string) (Developer, error) {
 		&dev.Bio,
 		&dev.SearchStatus,
 		&dev.RoleLevel,
+		&cv,
+		&cvContentType,
 	)
 	if nullTime.Valid {
 		dev.UpdatedAt = nullTime.Time
+	}
+	dev.CV = cv
+	if cvContentType.Valid {
+		dev.CVContentType = cvContentType.String
 	}
 	if err != nil {
 		return dev, err
@@ -379,7 +395,7 @@ func (r *Repository) DevelopersByLocationAndTag(loc, tag string, pageID, pageSiz
 }
 
 func (r *Repository) UpdateDeveloperProfile(dev Developer) error {
-	_, err := r.db.Exec(`UPDATE developer_profile SET name = $1, location = $2, linkedin_url = $3, hourly_rate = $4, bio = $5, available = $6, image_id = $7, updated_at = NOW(), skills = $8, search_status = $9, role_level = $10  WHERE id = $11`, dev.Name, dev.Location, dev.LinkedinURL, dev.HourlyRate, dev.Bio, dev.Available, dev.ImageID, dev.Skills, dev.SearchStatus, dev.RoleLevel, dev.ID)
+	_, err := r.db.Exec(`UPDATE developer_profile SET name = $1, location = $2, linkedin_url = $3, hourly_rate = $4, bio = $5, available = $6, image_id = $7, updated_at = NOW(), skills = $8, search_status = $9, role_level = $10, cv = $11  WHERE id = $12`, dev.Name, dev.Location, dev.LinkedinURL, dev.HourlyRate, dev.Bio, dev.Available, dev.ImageID, dev.Skills, dev.SearchStatus, dev.RoleLevel, dev.CV, dev.ID)
 	return err
 }
 
@@ -396,7 +412,7 @@ func (r *Repository) ActivateDeveloperProfile(email string) error {
 func (r *Repository) SaveDeveloperProfile(dev Developer) error {
 	dev.Slug = slug.Make(fmt.Sprintf("%s %d", dev.Name, time.Now().UTC().Unix()))
 	_, err := r.db.Exec(
-		`INSERT INTO developer_profile (email, location, linkedin_url, hourly_rate, bio, available, image_id, slug, created_at, updated_at, skills, name, id, github_url, twitter_url, role_types, role_level, search_status, detected_location_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW(), $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+		`INSERT INTO developer_profile (email, location, linkedin_url, hourly_rate, bio, available, image_id, slug, created_at, updated_at, skills, name, id, github_url, twitter_url, role_types, role_level, search_status, detected_location_id, cv) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW(), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		dev.Email,
 		dev.Location,
 		dev.LinkedinURL,
@@ -414,6 +430,7 @@ func (r *Repository) SaveDeveloperProfile(dev Developer) error {
 		dev.RoleLevel,
 		dev.SearchStatus,
 		dev.DetectedLocationID,
+		dev.CV,
 	)
 	return err
 }
@@ -624,4 +641,13 @@ func (r *Repository) GetStatsForProfile(profileID string) ([]DevStat, error) {
 	}
 
 	return stats, nil
+}
+
+func (r *Repository) TrackCVDownload(profileID, userID string) error {
+	k, err := ksuid.NewRandom()
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Exec(`INSERT INTO cv_download_tracking (id, developer_profile_id, user_id, downloaded_at) VALUES ($1, $2, $3, NOW())`, k.String(), profileID, userID)
+	return err
 }
