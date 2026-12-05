@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ChimeraCoder/anaconda"
 	"github.com/PuerkitoBio/goquery"
 	"github.com/bot-api/telegram"
 	"github.com/dgrijalva/jwt-go"
@@ -45,6 +44,7 @@ import (
 	"github.com/golang-cafe/job-board/internal/recruiter"
 	"github.com/golang-cafe/job-board/internal/seo"
 	"github.com/golang-cafe/job-board/internal/server"
+	twitterapi "github.com/golang-cafe/job-board/internal/twitter"
 	"github.com/golang-cafe/job-board/internal/user"
 )
 
@@ -1177,10 +1177,19 @@ func TriggerMonthlyHighlights(svr server.Server, jobRepo *job.Repository) http.H
 	)
 }
 
-func TriggerTwitterScheduler(svr server.Server, jobRepo *job.Repository) http.HandlerFunc {
+// TriggerTwitterJobsScheduler shares new jobs using the X/Twitter API v2.
+func TriggerTwitterJobsScheduler(svr server.Server, jobRepo *job.Repository) http.HandlerFunc {
 	return middleware.MachineAuthenticatedMiddleware(
 		svr.GetConfig().MachineToken,
 		func(w http.ResponseWriter, r *http.Request) {
+			// The scheduler is called daily by the external cron. Keep the
+			// weekday restriction inside the handler as well so a manual or
+			// misconfigured trigger cannot post on a weekend.
+			if !twitterapi.IsWeekday(time.Now().UTC()) {
+				svr.JSON(w, http.StatusOK, map[string]interface{}{"status": "skipped", "reason": "weekend"})
+				return
+			}
+
 			go func() {
 				lastTwittedJobIDStr, err := jobRepo.GetValue("last_twitted_job_id")
 				if err != nil {
@@ -1198,13 +1207,20 @@ func TriggerTwitterScheduler(svr server.Server, jobRepo *job.Repository) http.Ha
 					return
 				}
 				lastJobID := lastTwittedJobID
-				api := anaconda.NewTwitterApiWithCredentials(svr.GetConfig().TwitterAccessToken, svr.GetConfig().TwitterAccessTokenSecret, svr.GetConfig().TwitterClientKey, svr.GetConfig().TwitterClientSecret)
+				client := twitterapi.NewClient(&http.Client{Timeout: 30 * time.Second}, twitterapi.Credentials{
+					ConsumerKey:       svr.GetConfig().TwitterClientKey,
+					ConsumerSecret:    svr.GetConfig().TwitterClientSecret,
+					AccessToken:       svr.GetConfig().TwitterAccessToken,
+					AccessTokenSecret: svr.GetConfig().TwitterAccessTokenSecret,
+				})
 				for _, j := range jobPosts {
-					_, err := api.PostTweet(fmt.Sprintf("%s with %s - %s | %s\n\n#%s #%sjobs\n\n%s%s/job/%s", j.JobTitle, j.Company, j.Location, j.SalaryRange, svr.GetConfig().SiteJobCategory, svr.GetConfig().SiteJobCategory, svr.GetConfig().URLProtocol, svr.GetConfig().SiteHost, j.Slug), url.Values{})
+					text := fmt.Sprintf("%s with %s - %s | %s\n\n#%s #%sjobs\n\n%s%s/job/%s", j.JobTitle, j.Company, j.Location, j.SalaryRange, svr.GetConfig().SiteJobCategory, svr.GetConfig().SiteJobCategory, svr.GetConfig().URLProtocol, svr.GetConfig().SiteHost, j.Slug)
+					tweet, err := client.Post(context.Background(), text)
 					if err != nil {
 						svr.Log(err, "unable to post tweet")
 						continue
 					}
+					log.Printf("posted tweet %s for job %d", tweet.ID, j.ID)
 					lastJobID = j.ID
 				}
 				lastJobIDStr := strconv.Itoa(lastJobID)
@@ -1219,6 +1235,12 @@ func TriggerTwitterScheduler(svr server.Server, jobRepo *job.Repository) http.Ha
 			svr.JSON(w, http.StatusOK, map[string]interface{}{"status": "ok"})
 		},
 	)
+}
+
+// TriggerTwitterScheduler is kept for existing cron jobs that still call the
+// previous route. New deployments should use TriggerTwitterJobsScheduler.
+func TriggerTwitterScheduler(svr server.Server, jobRepo *job.Repository) http.HandlerFunc {
+	return TriggerTwitterJobsScheduler(svr, jobRepo)
 }
 
 func TriggerCompanyUpdate(svr server.Server, companyRepo *company.Repository) http.HandlerFunc {
@@ -2681,7 +2703,7 @@ func ApplyForJobPageHandler(svr server.Server, jobRepo *job.Repository, bookmark
 		emailAddr := r.FormValue("email")
 		jobPost, err := jobRepo.JobPostByExternalIDForEdit(externalID)
 		if err != nil {
-			svr.Log(err, fmt.Sprintf("unable to retrieve job by externalId %d, %v", externalID, err))
+			svr.Log(err, fmt.Sprintf("unable to retrieve job by externalId %s, %v", externalID, err))
 			svr.JSON(w, http.StatusBadRequest, nil)
 			return
 		}
