@@ -167,8 +167,9 @@ CREATE TABLE public.developer_profile (
     email character varying(255) NOT NULL,
     location character varying(255) NOT NULL,
     available boolean NOT NULL,
-    linkedin_url character varying(255) NOT NULL,
+    linkedin_url character varying(255),
     image_id character(27) NOT NULL,
+    cv bytea,
     slug character varying(255) NOT NULL,
     created_at timestamp without time zone NOT NULL,
     updated_at timestamp without time zone,
@@ -181,6 +182,18 @@ CREATE TABLE public.developer_profile (
 
 
 --
+-- Name: developer_profile_cv_download; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.developer_profile_cv_download (
+    id character(27) NOT NULL,
+    developer_profile_id character(27) NOT NULL,
+    cv bytea,
+    user_id character(27) NOT NULL,
+    downloaded_at timestamp without time zone NOT NULL
+);
+
+
 -- Name: developer_profile_event; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -513,6 +526,14 @@ ALTER TABLE ONLY public.developer_profile_message
 
 ALTER TABLE ONLY public.developer_profile
     ADD CONSTRAINT developer_profile_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: developer_profile_cv_download developer_profile_cv_download_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.developer_profile_cv_download
+    ADD CONSTRAINT developer_profile_cv_download_pkey PRIMARY KEY (id);
 
 
 --

@@ -82,6 +82,7 @@ type Developer struct {
 	TwitterURL         *string
 	SearchStatus       string
 	RoleLevel          string
+	HasCV              bool
 	RoleTypes          []string
 	DetectedLocationID *string
 
