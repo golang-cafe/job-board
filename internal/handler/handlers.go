@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"io/ioutil"
 	"log"
 	"net/http"
@@ -1356,40 +1357,131 @@ func UpdateDeveloperProfileHandler(svr server.Server, devRepo *developer.Reposit
 		svr.SessionStore,
 		svr.GetJWTSigningKey(),
 		func(w http.ResponseWriter, r *http.Request) {
-			req := &struct {
-				ID                 string   `json:"id"`
-				Fullname           string   `json:"fullname"`
-				HourlyRate         string   `json:"hourly_rate"`
-				LinkedinURL        string   `json:"linkedin_url"`
-				Bio                string   `json:"bio"`
-				CurrentLocation    string   `json:"current_location"`
-				Skills             string   `json:"skills"`
-				ImageID            string   `json:"profile_image_id"`
-				Email              string   `json:"email"`
-				SearchStatus       string   `json:"search_status"`
-				RoleLevel          string   `json:"role_level"`
-				RoleTypes          []string `json:"role_types"`
-				DetectedLocationID string   `json:"detected_location_id"`
-			}{}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				svr.Log(errors.New("invalid search status"), "invalid search status")
-				svr.JSON(w, http.StatusBadRequest, nil)
+			// Parse multipart form data (max 10MB for CV upload)
+			err := r.ParseMultipartForm(10 << 20)
+			if err != nil {
+				svr.Log(err, "unable to parse multipart form")
+				svr.JSON(w, http.StatusBadRequest, "unable to parse form data")
 				return
 			}
+
+			// Extract form fields
+			req := struct {
+				ID                 string
+				Fullname           string
+				HourlyRate         string
+				LinkedinURL        string
+				Bio                string
+				CurrentLocation    string
+				Skills             string
+				ImageID            string
+				Email              string
+				SearchStatus       string
+				RoleLevel          string
+				RoleTypes          []string
+				DetectedLocationID string
+			}{
+				ID:                 r.FormValue("id"),
+				Fullname:           r.FormValue("fullname"),
+				HourlyRate:         r.FormValue("hourly_rate"),
+				LinkedinURL:        r.FormValue("linkedin_url"),
+				Bio:                r.FormValue("bio"),
+				CurrentLocation:    r.FormValue("current_location"),
+				Skills:             r.FormValue("skills"),
+				ImageID:            r.FormValue("profile_image_id"),
+				Email:              r.FormValue("email"),
+				SearchStatus:       r.FormValue("search_status"),
+				RoleLevel:          r.FormValue("role_level"),
+				RoleTypes:          strings.Split(r.FormValue("role_types"), ","),
+				DetectedLocationID: r.FormValue("detected_location_id"),
+			}
+
+			// Validate required fields
 			if !svr.IsEmail(req.Email) {
-				svr.Log(errors.New("invalid search status"), "invalid search status")
-				svr.JSON(w, http.StatusBadRequest, nil)
+				svr.JSON(w, http.StatusBadRequest, "email is invalid")
 				return
 			}
-			linkedinRe := regexp.MustCompile(`^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/.*$`)
-			if !linkedinRe.MatchString(req.LinkedinURL) {
-				svr.Log(errors.New("invalid search status"), "invalid search status")
-				svr.JSON(w, http.StatusBadRequest, "linkedin url is invalid")
-				return
+
+			// Allow empty LinkedIn URL (optional field)
+			if req.LinkedinURL != "" {
+				linkedinRe := regexp.MustCompile(`^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/.*$`)
+				if !linkedinRe.MatchString(req.LinkedinURL) {
+					svr.JSON(w, http.StatusBadRequest, "linkedin url is invalid")
+					return
+				}
 			}
+
 			if _, ok := developer.ValidSearchStatus[req.SearchStatus]; !ok {
-				svr.Log(errors.New("invalid search status"), "invalid search status")
 				svr.JSON(w, http.StatusBadRequest, "invalid search status")
+				return
+			}
+
+			// Handle CV upload
+			var cvData []byte
+			var cvContentType string
+			file, header, err := r.FormFile("cv")
+			if err == nil && file != nil {
+				defer file.Close()
+				// Limit CV size to 5MB
+				cvData, err = io.ReadAll(io.LimitReader(file, 5<<20))
+				if err != nil {
+					svr.Log(err, "unable to read CV file")
+					svr.JSON(w, http.StatusBadRequest, "unable to read CV file")
+					return
+				}
+				cvContentType = header.Header.Get("Content-Type")
+				// Validate content type - allow PDF, DOC, DOCX
+				allowedTypes := map[string]bool{
+					"application/pdf": true,
+					"application/msword": true,
+					"application/vnd.openxmlformats-officedocument.wordprocessingml.document": true,
+				}
+				if !allowedTypes[cvContentType] {
+					svr.JSON(w, http.StatusBadRequest, "invalid CV file type. Only PDF, DOC, and DOCX are allowed")
+					return
+				}
+			}
+
+			// Parse availability
+			avail := false
+			if r.FormValue("available") == "on" || r.FormValue("available") == "true" {
+				avail = true
+			}
+
+			// Parse hourly rate
+			hourlyRate, _ := strconv.ParseFloat(req.HourlyRate, 64)
+			if req.HourlyRate == "" {
+				hourlyRate = 0
+			}
+
+			t := time.Now().UTC()
+			dev := developer.Developer{
+				ID:                 req.ID,
+				Name:               req.Fullname,
+				Location:           req.CurrentLocation,
+				Available:          avail,
+				HourlyRate:         hourlyRate,
+				LinkedinURL:        req.LinkedinURL,
+				Bio:                req.Bio,
+				Email:              req.Email,
+				UpdatedAt:          t,
+				Skills:             req.Skills,
+				ImageID:            req.ImageID,
+				SearchStatus:       req.SearchStatus,
+				RoleLevel:          req.RoleLevel,
+				CV:                 cvData,
+				CVContentType:      cvContentType,
+			}
+			err = devRepo.UpdateDeveloperProfile(dev)
+			if err != nil {
+				svr.Log(err, "unable to update developer profile")
+				svr.JSON(w, http.StatusInternalServerError, nil)
+				return
+			}
+			svr.JSON(w, http.StatusOK, nil)
+		},
+	)
+}tatus")
 				return
 			}
 			if _, ok := developer.ValidRoleLevels[req.RoleLevel]; !ok {

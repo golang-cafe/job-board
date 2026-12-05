@@ -89,6 +89,9 @@ type Developer struct {
 	SkillsArray        []string
 	CreatedAtHumanized string
 	UpdatedAtHumanized string
+
+	CV                 []byte
+	CVContentType      string
 }
 
 func (d Developer) RoleTypeAsString() string {

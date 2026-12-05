@@ -173,6 +173,11 @@ footer{padding:10px;width:780px;margin:auto;}.subnav{width: 100%;text-align: lef
         <input type="number" name="hourly-rate" id="hourly-rate" placeholder="Hourly Rate in USD" style="width: 10%;" value="{{ if ne .DeveloperProfile.HourlyRate 0 }}{{ .DeveloperProfile.HourlyRate }}{{ end }}"> USD/hour<br>
         <input type="url" name="linkedin-url" id="linkedin-url" placeholder="Linkedin URL" style="width: 100%;" value="{{ .DeveloperProfile.LinkedinURL }}"><br>
         <div>
+          <label for="cv" style="float: left;cursor: pointer;background: {{ .PrimaryColor }};color: #fff;padding: 6.525px 23.4px;border-radius: 3.6px;">Upload CV</label>
+          <input type="file" name="cv" id="cv" style="visibility: hidden; width: 0; height: 0;">
+        </div>
+        <br>
+        <div>
           <label for="profile-image" style="float: left;cursor: pointer;background: {{ .PrimaryColor }};color: #fff;padding: 6.525px 23.4px;border-radius: 3.6px;">Upload Profile Image</label>
           <div style="margin-bottom: 10px;float:left; width:100%;">
             <img id="profile-image-preview" src="/x/s/m/{{ .DeveloperProfile.ImageID }}" alt="profile-image" style="max-width:50%;cursor: pointer;float: left;"/>
@@ -498,8 +503,8 @@ footer{padding:10px;width:780px;margin:auto;}.subnav{width: 100%;text-align: lef
                     }
               document.getElementById("spinner-0").style.display = "block";
               var hasFiles = false;
-              if (document.getElementById('profile-image') && document.getElementById('profile-image').files) {
-                      var hasFiles = document.getElementById('profile-image').files.length > 0;
+              if ((document.getElementById('profile-image') && document.getElementById('profile-image').files && document.getElementById('profile-image').files.length > 0) || (document.getElementById('cv') && document.getElementById('cv').files && document.getElementById('cv').files.length > 0)) {
+                      hasFiles = true;
                     }
               if (isDelete) {
                       httpReq(url, {image_id: document.getElementById("profile-image-id").value, id: document.getElementById('profile-id').value, email: email}, function(bool) {
@@ -534,51 +539,90 @@ footer{padding:10px;width:780px;margin:auto;}.subnav{width: 100%;text-align: lef
                                     }
                             );
                     } else {
-                            // update existing image
-                            var mediaFile = document.getElementById('profile-image').files[0];
+                            // update profile with multipart form data (image and/or cv)
                             var formData = new FormData();
-                            var cropValues = cropInstance.getValue();
-                            console.log(cropValues);
-                            formData.append('image', mediaFile);
+                            formData.append('id', document.getElementById('profile-id').value);
+                            formData.append('fullname', fullName);
+                            formData.append('current_location', currentLocation);
+                            formData.append('bio', bio);
+                            formData.append('hourly_rate', hourlyRate);
+                            formData.append('linkedin_url', linkedinURL);
+                            formData.append('email', email);
+                            formData.append('skills', tags);
+                            formData.append('search_status', searchStatus);
+                            formData.append('role_level', roleLevel);
+                            formData.append('profile_image_id', document.getElementById("profile-image-id").value);
+
+                            var profileImageInput = document.getElementById('profile-image');
+                            var hasImageFile = profileImageInput && profileImageInput.files && profileImageInput.files.length > 0;
+
+                            var cvInput = document.getElementById('cv');
+                            var hasCvFile = cvInput && cvInput.files && cvInput.files.length > 0;
+
+                            if (hasCvFile) {
+                                formData.append('cv', cvInput.files[0]);
+                            }
+
+                            if (hasImageFile) {
+                                var mediaFile = profileImageInput.files[0];
+                                var cropValues = cropInstance.getValue();
+                                var imgXhr = new XMLHttpRequest();
+                                imgXhr.open('POST', '/x/s/m?x='+cropValues.x+'&y='+cropValues.y+'&w='+cropValues.width+'&h='+cropValues.height, true);
+                                imgXhr.send(formDataCopyOrImage(mediaFile, formData, url));
+                                return;
+                            }
+
                             var xhr = new XMLHttpRequest();
-                            xhr.open('POST', '/x/s/m?x='+cropValues.x+'&y='+cropValues.y+'&w='+cropValues.width+'&h='+cropValues.height, true);
+                            xhr.open('POST', url, true);
                             xhr.send(formData);
                             xhr.onreadystatechange = function() {
-                                    if (xhr.readyState === 4) {
-                                        var profileIconId = "";
-                                            if (xhr.status !== 200) {
-                                                    alert('There was an error while uploading profile image');
-                                                    document.getElementById("spinner-0").style.display = "none";
-                                                    return;
-                                                  }
-                                      var res = JSON.parse(xhr.response);
-                                      profileIconId = res.id;
-                                            httpReq(
-                                                    url,
-                                                    {
-                                                            id: document.getElementById('profile-id').value,
-                                                            fullname: fullName,
-                                                            current_location: currentLocation,
-                                                            bio: bio,
-                                                            hourly_rate: hourlyRate,
-                                                            linkedin_url: linkedinURL,
-                                                            email: email,
-                                                            skills: tags,
-                                                            search_status: searchStatus,
-                                                            role_level: roleLevel,
-                                                            profile_image_id: profileIconId,
-                                                          },
-                                                    function(bool) {
-                                                            document.getElementById("spinner-0").style.display = "none";
-                                                            if (bool) {
-                                                                    alert('Profile Updated Successfully');
-                                                                    window.location.reload();
-                                                                  } else alert('Woops there was a problem updating the profile');
-                                                          }
-                                                  );
-                                          }
-                                  }
+                                if (xhr.readyState === 4) {
+                                    document.getElementById("spinner-0").style.display = "none";
+                                    if (xhr.status === 200) {
+                                        alert('Profile Updated Successfully');
+                                        window.location.reload();
+                                    } else {
+                                        alert('Woops there was a problem updating the profile');
+                                    }
+                                }
+                            }
                           }
+            }
+            function formDataCopyOrImage(mediaFile, formData, url) {
+                var imgXhr = new XMLHttpRequest();
+                var cropValues = cropInstance.getValue();
+                var imgUploadXhr = new XMLHttpRequest();
+                var imgFormData = new FormData();
+                imgFormData.append('image', mediaFile);
+                imgUploadXhr.open('POST', '/x/s/m?x='+cropValues.x+'&y='+cropValues.y+'&w='+cropValues.width+'&h='+cropValues.height, true);
+                imgUploadXhr.send(imgFormData);
+                imgUploadXhr.onreadystatechange = function() {
+                    if (imgUploadXhr.readyState === 4) {
+                        if (imgUploadXhr.status !== 200) {
+                            alert('There was an error while uploading profile image');
+                            document.getElementById("spinner-0").style.display = "none";
+                            return;
+                        }
+                        var res = JSON.parse(imgUploadXhr.response);
+                        formData.set('profile_image_id', res.id);
+
+                        var finalXhr = new XMLHttpRequest();
+                        finalXhr.open('POST', url, true);
+                        finalXhr.send(formData);
+                        finalXhr.onreadystatechange = function() {
+                            if (finalXhr.readyState === 4) {
+                                document.getElementById("spinner-0").style.display = "none";
+                                if (finalXhr.status === 200) {
+                                    alert('Profile Updated Successfully');
+                                    window.location.reload();
+                                } else {
+                                    alert('Woops there was a problem updating the profile');
+                                }
+                            }
+                        };
+                    }
+                };
+                return null;
             }
         function validSkills(skills) {
             var len = skills.split(",").length;
