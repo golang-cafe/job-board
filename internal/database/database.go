@@ -781,6 +781,21 @@ func UpdateMedia(conn *sql.DB, media Media, mediaID string) error {
 	return err
 }
 
+
+// IsDeveloperProfileImage reports whether the media file with the
+// given ID is used as a developer profile image. Developer profile
+// images get privacy treatment the other media files do not: face
+// detection on upload and a backend blur for anonymous visitors
+// (issue #108).
+func IsDeveloperProfileImage(conn *sql.DB, mediaID string) (bool, error) {
+	var count int
+	row := conn.QueryRow(`SELECT count(*) FROM developer_profile WHERE image_id = $1`, mediaID)
+	if err := row.Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 func GetMediaByID(conn *sql.DB, mediaID string) (Media, error) {
 	var m Media
 	row := conn.QueryRow(

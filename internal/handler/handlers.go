@@ -38,7 +38,9 @@ import (
 	"github.com/golang-cafe/job-board/internal/database"
 	"github.com/golang-cafe/job-board/internal/developer"
 	"github.com/golang-cafe/job-board/internal/email"
+	"github.com/golang-cafe/job-board/internal/facedetect"
 	"github.com/golang-cafe/job-board/internal/imagemeta"
+	"github.com/golang-cafe/job-board/internal/imgutil"
 	"github.com/golang-cafe/job-board/internal/job"
 	"github.com/golang-cafe/job-board/internal/middleware"
 	"github.com/golang-cafe/job-board/internal/payment"
@@ -3267,6 +3269,28 @@ func SubmitJobPostPageHandler(svr server.Server, jobRepo *job.Repository, paymen
 	}
 }
 
+
+// blurForAnonymous returns the bytes to serve for a media file. When
+// the file is a developer profile image and the requester is not
+// logged in, it returns a backend-blurred copy; otherwise it returns
+// the original bytes. This replaces the CSS-only blur, which could be
+// bypassed by opening the image URL directly (issue #108).
+func blurForAnonymous(svr server.Server, r *http.Request, mediaID string, mediaBytes []byte, mediaType string) []byte {
+	isDevImage, err := database.IsDeveloperProfileImage(svr.Conn, mediaID)
+	if err != nil || !isDevImage {
+		return mediaBytes
+	}
+	if profile, err := middleware.GetUserFromJWT(r, svr.SessionStore, svr.GetJWTSigningKey()); err == nil && profile != nil {
+		return mediaBytes
+	}
+	blurred, err := imgutil.BlurBytes(mediaBytes, mediaType, 12)
+	if err != nil {
+		svr.Log(err, fmt.Sprintf("unable to blur developer profile image %s for anonymous visitor", mediaID))
+		return mediaBytes
+	}
+	return blurred
+}
+
 func RetrieveMediaPageHandler(svr server.Server) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
@@ -3280,17 +3304,17 @@ func RetrieveMediaPageHandler(svr server.Server) http.HandlerFunc {
 		height := r.URL.Query().Get("h")
 		width := r.URL.Query().Get("w")
 		if height == "" && width == "" {
-			svr.MEDIA(w, http.StatusOK, media.Bytes, media.MediaType)
+			svr.MEDIA(w, http.StatusOK, blurForAnonymous(svr, r, mediaID, media.Bytes, media.MediaType), media.MediaType)
 			return
 		}
 		he, err := strconv.Atoi(height)
 		if err != nil {
-			svr.MEDIA(w, http.StatusOK, media.Bytes, media.MediaType)
+			svr.MEDIA(w, http.StatusOK, blurForAnonymous(svr, r, mediaID, media.Bytes, media.MediaType), media.MediaType)
 			return
 		}
 		wi, err := strconv.Atoi(width)
 		if err != nil {
-			svr.MEDIA(w, http.StatusOK, media.Bytes, media.MediaType)
+			svr.MEDIA(w, http.StatusOK, blurForAnonymous(svr, r, mediaID, media.Bytes, media.MediaType), media.MediaType)
 			return
 		}
 		contentTypeInvalid := true
@@ -3326,10 +3350,10 @@ func RetrieveMediaPageHandler(svr server.Server) http.HandlerFunc {
 				return
 			}
 		default:
-			svr.MEDIA(w, http.StatusOK, media.Bytes, media.MediaType)
+			svr.MEDIA(w, http.StatusOK, blurForAnonymous(svr, r, mediaID, media.Bytes, media.MediaType), media.MediaType)
 			return
 		}
-		svr.MEDIA(w, http.StatusOK, resizeImageBuf.Bytes(), media.MediaType)
+		svr.MEDIA(w, http.StatusOK, blurForAnonymous(svr, r, mediaID, resizeImageBuf.Bytes(), media.MediaType), media.MediaType)
 	}
 }
 
@@ -3442,6 +3466,22 @@ func SaveMediaPageHandler(svr server.Server) http.HandlerFunc {
 		default:
 			svr.Log(errors.New("content type not supported for encoding"), fmt.Sprintf("content type %s not supported for encoding", contentType))
 			svr.JSON(w, http.StatusInternalServerError, nil)
+		}
+		if r.URL.Query().Get("purpose") == "developer" {
+			// Developer profile images must contain a face (issue
+			// #108): pure-Go detection on the cropped image, no cgo
+			// and no external binaries. Other uploads (company logos
+			// etc.) do not pass purpose=developer and are unaffected.
+			found, err := facedetect.ContainsFace(cutImage)
+			if err != nil {
+				svr.Log(err, "unable to run face detection on developer profile image")
+				svr.JSON(w, http.StatusInternalServerError, nil)
+				return
+			}
+			if !found {
+				svr.JSON(w, http.StatusBadRequest, map[string]string{"error": "no face detected in the image: please upload a picture that clearly shows your face"})
+				return
+			}
 		}
 		id, err := database.SaveMedia(svr.Conn, database.Media{cutImageBytes.Bytes(), contentType})
 		if err != nil {
