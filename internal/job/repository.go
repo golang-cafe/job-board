@@ -1146,6 +1146,27 @@ func (r *Repository) SetValue(key, val string) error {
 	return err
 }
 
+// UpsertValue stores a meta value, creating the row when it does not exist
+// yet. Unlike SetValue it is safe for keys that are written for the first
+// time (the meta.key column carries a unique constraint).
+func (r *Repository) UpsertValue(key, val string) error {
+	_, err := r.db.Exec(`INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2`, key, val)
+	return err
+}
+
+// MaxJobID returns the largest job id, or 0 when the job table is empty.
+func (r *Repository) MaxJobID() (int, error) {
+	res := r.db.QueryRow(`SELECT MAX(id) FROM job`)
+	var maxID sql.NullInt64
+	if err := res.Scan(&maxID); err != nil {
+		return 0, err
+	}
+	if !maxID.Valid {
+		return 0, nil
+	}
+	return int(maxID.Int64), nil
+}
+
 func (r *Repository) ApplyToJob(jobID int, cv []byte, email, token string) error {
 	stmt := `INSERT INTO apply_token (token, job_id, created_at, email, cv) VALUES ($1, $2, NOW(), $3, $4)`
 	_, err := r.db.Exec(stmt, token, jobID, email, cv)

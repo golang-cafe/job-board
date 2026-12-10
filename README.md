@@ -41,6 +41,7 @@ These are basic requirements with the respective versions have been tested to wo
 - **Sparkpost Mail** emails are sent using http requests through Sparkpost APIs. This is not enabled in local development mode.
 - **Telegram API** telegram updates are sent through the Job Board official Telegram channel. This is not enabled in local development mode.
 - **Twitter API** twitter updates are sent through the Job Board official page. This is not enabled in local development mode.
+- **Twitter API v2** daily job tweets (weekdays only) are shared through the `/x/task/twitter-jobs-scheduler` task using the Twitter API v2. It reuses the `TWITTER_*` environment variables above and optionally accepts `TWITTER_BEARER_TOKEN` / `TWITTER_API_URL`. This is not enabled in local development mode.
 - **FX API** a minimal set of Foreign Currency Exchange data is kept up-to-date to filter out salary ranges. This is not enabled in local development mode.
 
 **Setup Guide**
