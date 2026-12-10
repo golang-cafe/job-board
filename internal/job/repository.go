@@ -1146,6 +1146,14 @@ func (r *Repository) SetValue(key, val string) error {
 	return err
 }
 
+// UpsertValue sets the meta table value for key to val, inserting the row
+// when it does not exist yet. Unlike SetValue (which silently no-ops when the
+// key is missing), it is safe for cursor keys written for the first time.
+func (r *Repository) UpsertValue(key, val string) error {
+	_, err := r.db.Exec(`INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2`, key, val)
+	return err
+}
+
 func (r *Repository) ApplyToJob(jobID int, cv []byte, email, token string) error {
 	stmt := `INSERT INTO apply_token (token, job_id, created_at, email, cv) VALUES ($1, $2, NOW(), $3, $4)`
 	_, err := r.db.Exec(stmt, token, jobID, email, cv)
