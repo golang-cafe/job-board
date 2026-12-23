@@ -41,6 +41,7 @@ These are basic requirements with the respective versions have been tested to wo
 - **Sparkpost Mail** emails are sent using http requests through Sparkpost APIs. This is not enabled in local development mode.
 - **Telegram API** telegram updates are sent through the Job Board official Telegram channel. This is not enabled in local development mode.
 - **Twitter API** twitter updates are sent through the Job Board official page. This is not enabled in local development mode.
+- **LinkedIn API** job posts can be shared automatically via `POST /x/task/linkedin-share-jobs` using LinkedIn's [Share on LinkedIn (UGC Posts) API](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin). Configure `LINKEDIN_ACCESS_TOKEN`, `LINKEDIN_AUTHOR_URN` (e.g. `urn:li:person:<id>`, `urn:li:organization:<id>`, or `LINKEDIN_PAGE_URL` with a numeric company page URL like `https://www.linkedin.com/company/<id>/`), and optionally `LINKEDIN_JOBS_TO_POST`.
 - **FX API** a minimal set of Foreign Currency Exchange data is kept up-to-date to filter out salary ranges. This is not enabled in local development mode.
 
 **Setup Guide**

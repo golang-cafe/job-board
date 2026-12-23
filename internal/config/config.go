@@ -45,6 +45,9 @@ type Config struct {
 	MachineToken             string
 	TelegramAPIToken         string   // Telegram API Token used to integrate with site's Telegram channel
 	TelegramChannelID        int64    // Telegram Channel ID used to integrate with site's Telegram channel
+	LinkedinAccessToken      string   // LinkedIn OAuth 2.0 access token with w_member_social or w_organization_social scope
+	LinkedinAuthorURN        string   // LinkedIn author URN (urn:li:person:<id> or urn:li:organization:<id>) or company page URL
+	LinkedinJobsToPost       int      // max number of jobs to post on LinkedIn per run (defaults to TwitterJobsToPost)
 	FXAPIKey                 string   // FX rate api API Key to access recent FX data
 	AvailableCurrencies      []string // currencies used throughout the site for salary compensation (post a job, salary filter FX, etc)
 	AvailableSalaryBands     []int    // salary upper limits used in search to filter job by minimum salary
@@ -227,6 +230,18 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, errors.Wrap(err, "unable to convert telegram channel id to int")
 	}
+	linkedinAccessToken := os.Getenv("LINKEDIN_ACCESS_TOKEN")
+	linkedinAuthorURN := os.Getenv("LINKEDIN_AUTHOR_URN")
+	if linkedinAuthorURN == "" {
+		linkedinAuthorURN = os.Getenv("LINKEDIN_PAGE_URL")
+	}
+	linkedinJobsToPost := twitterJobsToPost
+	if linkedinJobsToPostStr := os.Getenv("LINKEDIN_JOBS_TO_POST"); linkedinJobsToPostStr != "" {
+		linkedinJobsToPost, err = strconv.Atoi(linkedinJobsToPostStr)
+		if err != nil {
+			return Config{}, fmt.Errorf("could not convert LINKEDIN_JOBS_TO_POST to int: %v", err)
+		}
+	}
 	fxAPIKey := os.Getenv("FX_API_KEY")
 	if fxAPIKey == "" {
 		return Config{}, fmt.Errorf("FX_API_KEY cannot be empty")
@@ -362,6 +377,9 @@ func LoadConfig() (Config, error) {
 		MachineToken:             machineToken,
 		TelegramAPIToken:         telegramAPIToken,
 		TelegramChannelID:        int64(telegramChannelID),
+		LinkedinAccessToken:      linkedinAccessToken,
+		LinkedinAuthorURN:        linkedinAuthorURN,
+		LinkedinJobsToPost:       linkedinJobsToPost,
 		FXAPIKey:                 fxAPIKey,
 		SiteName:                 siteName,
 		SiteJobCategory:          siteJobCategory,
