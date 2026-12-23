@@ -929,10 +929,13 @@ func (r *Repository) GetLastNJobs(max int, loc string) ([]*JobPost, error) {
 func (r *Repository) GetLastNJobsFromID(max, jobID int) ([]*JobPost, error) {
 	var jobs []*JobPost
 	var rows *sql.Rows
-	rows, err := r.db.Query(`SELECT id, job_title, company, salary_range, location, slug, salary_currency, company_icon_image_id, external_id, salary_period FROM job WHERE id > $1 AND approved_at IS NOT NULL LIMIT $2`, jobID, max)
+	rows, err := r.db.Query(`SELECT id, job_title, company, salary_range, location, slug, salary_currency, company_icon_image_id, external_id, salary_period
+		FROM job WHERE id > $1 AND approved_at IS NOT NULL AND expired = false
+		ORDER BY id ASC LIMIT $2`, jobID, max)
 	if err != nil {
 		return jobs, err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		job := &JobPost{}
 		var companyIcon sql.NullString
@@ -945,7 +948,7 @@ func (r *Repository) GetLastNJobsFromID(max, jobID int) ([]*JobPost, error) {
 		}
 		jobs = append(jobs, job)
 	}
-	return jobs, nil
+	return jobs, rows.Err()
 }
 
 func (r *Repository) MarkJobAsExpired(jobID int) error {
@@ -1142,8 +1145,21 @@ func (r *Repository) GetValue(key string) (string, error) {
 }
 
 func (r *Repository) SetValue(key, val string) error {
-	_, err := r.db.Exec(`UPDATE meta SET value = $1 WHERE key = $2`, val, key)
+	_, err := r.db.Exec(`INSERT INTO meta (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, val)
 	return err
+}
+
+// ClaimTwitterDay allows only one scheduler invocation to post for a given UTC day.
+func (r *Repository) ClaimTwitterDay(day string) (bool, error) {
+	result, err := r.db.Exec(`INSERT INTO meta (key, value) VALUES ('last_twitter_post_date', $1)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+		WHERE meta.value < EXCLUDED.value`, day)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 func (r *Repository) ApplyToJob(jobID int, cv []byte, email, token string) error {
