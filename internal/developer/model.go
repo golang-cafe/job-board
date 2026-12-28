@@ -66,6 +66,7 @@ func SortedRoleTypes() (sortedRoleTypes []RoleType) {
 }
 
 type Developer struct {
+	HasCV              bool
 	ID                 string
 	Name               string
 	LinkedinURL        string
