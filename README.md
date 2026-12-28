@@ -57,6 +57,14 @@ Once this command is successful you can now start the application
 ./run-local-webserver.sh
 ```
 
+**Developer CVs**
+
+For an existing database, apply the final `-- Developer CVs` block in `latest-schema.sql` once before upgrading. New installations include it automatically.
+
+A developer can upload or replace a PDF up to 5 MiB from the profile editor. Each authorized download by an active recruiter or administrator stores a copy of the PDF as served, including versions later replaced. Review access, storage and retention for these copies before deployment. Deleting the profile or the downloading user removes the corresponding records.
+
+Run `go test ./...` for the HTTP tests. Set `JOB_TEST_DSN` to a local PostgreSQL test database to include the repository test, which uses temporary tables.
+
 **Test Cron-Jobs Locally**
 
 There are a few cron-jobs that are triggered on a schedule, these are scheduled externally via custom http calls to the website. You can see all available cron-jobs by searching for all routes that start with /x/task/<task-name>.

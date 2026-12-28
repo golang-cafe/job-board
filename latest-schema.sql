@@ -863,6 +863,7 @@ ALTER TABLE public.developer_profile_message
     ADD CONSTRAINT developer_profile_message_sender_id_fkey FOREIGN KEY (sender_id) REFERENCES public.users(id);
 
 ALTER TABLE public.job ADD COLUMN last_email_sent_at TIMESTAMP DEFAULT NULL;
+SET search_path TO public;
 CREATE INDEX seo_location_name_lower_idx ON seo_location (LOWER(name));
 CREATE INDEX developer_profile_message_created_at_idx ON developer_profile_message (created_at);
 CREATE INDEX developer_profile_created_at_idx ON developer_profile (created_at);
@@ -878,3 +879,17 @@ CREATE INDEX job_event_created_at_idx ON job_event(created_at);
 CREATE INDEX users_email_idx ON users(email);
 CREATE INDEX job_event_job_id ON job_event (job_id);
 DROP TABLE search_event;
+
+-- Developer CVs. For an existing database, apply just this block once.
+ALTER TABLE public.developer_profile ADD COLUMN cv bytea
+    CHECK (octet_length(cv) BETWEEN 1 AND 5242880);
+
+CREATE TABLE public.developer_profile_cv_download (
+    id bigserial PRIMARY KEY,
+    developer_profile_id character(27) NOT NULL REFERENCES public.developer_profile(id) ON DELETE CASCADE,
+    cv bytea NOT NULL,
+    user_id character(27) NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    downloaded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX developer_profile_cv_download_profile_idx ON public.developer_profile_cv_download (developer_profile_id);
+CREATE INDEX developer_profile_cv_download_user_idx ON public.developer_profile_cv_download (user_id);
